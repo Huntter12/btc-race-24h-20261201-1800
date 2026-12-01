@@ -182,12 +182,25 @@ function onBatch(state: BarsState, batch: Batch): OrderInput[] {
   };
 
   // (2) Exits, evaluated before entries, on post-fill state.
-  let gridExiting = false;
-  if (rungs.length > 0) {
+  // Whole-position exit triggers, factored into helpers so the exit
+  // section reads as one decision per sub-position.
+  const gridExitDue = (): boolean => {
     const stopLoss = gridValue <= downBy(gridCost, 100);
     const trailing = gridValue <= downBy(gridPeak, 100);
     const stale = holdClock >= STALE_BARS && gridValue >= gridCost;
-    if (stopLoss || trailing || stale) {
+    return stopLoss || trailing || stale;
+  };
+  const riderExitDue = (): boolean => {
+    if (rider === null) return false;
+    const takeProfit = riderValue >= upBy(rider.cost, 500);
+    const stopLoss = riderValue <= downBy(rider.cost, 40);
+    const trailing = riderValue <= downBy(riderPeak, 150);
+    return takeProfit || stopLoss || trailing;
+  };
+
+  let gridExiting = false;
+  if (rungs.length > 0) {
+    if (gridExitDue()) {
       emitSell(gridQty, { type: 'grid' }, rider !== null);
       gridExiting = true;
     } else {
@@ -200,10 +213,7 @@ function onBatch(state: BarsState, batch: Batch): OrderInput[] {
     }
   }
   if (rider !== null && !soldAll) {
-    const takeProfit = riderValue >= upBy(rider.cost, 500);
-    const stopLoss = riderValue <= downBy(rider.cost, 40);
-    const trailing = riderValue <= downBy(riderPeak, 150);
-    if (takeProfit || stopLoss || trailing) {
+    if (riderExitDue()) {
       emitSell(rider.qty, { type: 'rider' }, rungs.length > 0);
     }
   }
